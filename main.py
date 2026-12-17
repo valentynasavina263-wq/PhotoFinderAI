@@ -11,6 +11,7 @@ from telegram import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
 )
+
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -23,8 +24,13 @@ from telegram.ext import (
 TOKEN = os.getenv("BOT_TOKEN")
 PORT = int(os.getenv("PORT", "10000"))
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+)
+
 logger = logging.getLogger("PhotoFinderAI")
+
 
 PLATFORMS = [
     ("ВКонтакте", "vk"),
@@ -37,18 +43,23 @@ PLATFORMS = [
     ("Одноклассники", "ok"),
 ]
 
-# Здесь будут подключаться отдельные разрешённые интеграции.
-# Пока ни одна платформа не подключена к поиску по номеру.
+
+# Пока ни одна платформа не подключена
+# к разрешённому поиску по номеру.
+
 PLATFORM_STATUS = {
     code: "not_connected"
     for _, code in PLATFORMS
 }
 
 
+# HTTP-сервер для Render
+
 class HealthHandler(BaseHTTPRequestHandler):
+
     def do_GET(self):
         self.send_response(200)
-        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.end_headers()
         self.wfile.write(b"PhotoFinder AI is running")
 
@@ -57,14 +68,24 @@ class HealthHandler(BaseHTTPRequestHandler):
 
 
 def start_server():
+
     server = ThreadingHTTPServer(
         ("0.0.0.0", PORT),
         HealthHandler
     )
+
+    logger.info(
+        "HTTP server listening on port %s",
+        PORT
+    )
+
     server.serve_forever()
 
 
+# Главное меню
+
 def main_menu():
+
     return ReplyKeyboardMarkup(
         [
             ["🔎 Новый поиск"],
@@ -74,10 +95,14 @@ def main_menu():
     )
 
 
+# Клавиатура платформ
+
 def platform_keyboard():
+
     rows = []
 
     for i in range(0, len(PLATFORMS), 2):
+
         row = [
             InlineKeyboardButton(
                 PLATFORMS[i][0],
@@ -86,6 +111,7 @@ def platform_keyboard():
         ]
 
         if i + 1 < len(PLATFORMS):
+
             row.append(
                 InlineKeyboardButton(
                     PLATFORMS[i + 1][0],
@@ -105,7 +131,13 @@ def platform_keyboard():
     return InlineKeyboardMarkup(rows)
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# Команда /start
+
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
     context.user_data.clear()
 
     await update.message.reply_text(
@@ -118,10 +150,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
+# Начало поиска
+
 async def begin_search(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
+
     context.user_data.clear()
     context.user_data["waiting_phone"] = True
 
@@ -133,17 +168,22 @@ async def begin_search(
     )
 
 
+# Обработка сообщений
+
 async def handle_text(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
+
     text = update.message.text.strip()
 
     if text == "🔎 Новый поиск":
+
         await begin_search(update, context)
         return
 
     if text == "ℹ️ Помощь":
+
         await update.message.reply_text(
             "Как пользоваться PhotoFinder AI:\n\n"
             "1. Нажми «Новый поиск».\n"
@@ -153,16 +193,19 @@ async def handle_text(
             "Бот показывает только результаты, "
             "полученные разрешёнными способами."
         )
+
         return
 
     if not context.user_data.get("waiting_phone"):
         return
 
     if not re.fullmatch(r"\+[1-9][0-9]{7,14}", text):
+
         await update.message.reply_text(
             "❗ Неверный формат.\n"
             "Используй международный формат, например +380XXXXXXXXX."
         )
+
         return
 
     context.user_data["phone"] = text
@@ -172,6 +215,7 @@ async def handle_text(
         "Номер принят.\n\n"
         "Подтверди, что владелец номера согласен "
         "на поиск публичной информации по нему.",
+
         reply_markup=InlineKeyboardMarkup([
             [
                 InlineKeyboardButton(
@@ -189,32 +233,46 @@ async def handle_text(
     )
 
 
+# Обработка кнопок
+
 async def handle_buttons(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
+
     query = update.callback_query
+
     await query.answer()
 
     if query.data == "cancel":
+
         context.user_data.clear()
-        await query.edit_message_text("Поиск отменён.")
+
+        await query.edit_message_text(
+            "Поиск отменён."
+        )
+
         return
 
     if query.data == "new_search":
+
         context.user_data.clear()
         context.user_data["waiting_phone"] = True
 
         await query.edit_message_text(
             "Введи новый международный номер телефона."
         )
+
         return
 
     if query.data == "consent":
+
         if not context.user_data.get("phone"):
+
             await query.edit_message_text(
                 "Сначала введи номер телефона."
             )
+
             return
 
         context.user_data["consent_confirmed"] = True
@@ -227,20 +285,25 @@ async def handle_buttons(
             "📱 Платформы:",
             reply_markup=platform_keyboard()
         )
+
         return
 
     if query.data.startswith("platform:"):
+
         if not context.user_data.get("consent_confirmed"):
+
             await query.message.reply_text(
                 "Сначала необходимо подтвердить согласие."
             )
+
             return
 
         code = query.data.split(":", 1)[1]
 
         name = next(
             (
-                title for title, platform_code in PLATFORMS
+                title
+                for title, platform_code in PLATFORMS
                 if platform_code == code
             ),
             None
@@ -252,6 +315,7 @@ async def handle_buttons(
         status = PLATFORM_STATUS.get(code)
 
         if status == "not_connected":
+
             await query.message.reply_text(
                 f"📱 {name}\n\n"
                 "⚙️ Интеграция пока не подключена.\n\n"
@@ -259,6 +323,7 @@ async def handle_buttons(
                 "разрешённый интерфейс поиска по номеру.\n\n"
                 "Это не означает, что фотографий нет."
             )
+
             return
 
         await query.message.reply_text(
@@ -266,18 +331,43 @@ async def handle_buttons(
         )
 
 
+# Запуск приложения
+
 def main():
+
     if not TOKEN:
-        raise RuntimeError("Не задан BOT_TOKEN")
 
-    Thread(
+        raise RuntimeError(
+            "Не задан BOT_TOKEN в Environment Variables"
+        )
+
+    # Сначала запускаем HTTP-сервер.
+    # Render должен обнаружить открытый порт.
+
+    http_thread = Thread(
         target=start_server,
-        daemon=True
-    ).start()
+        daemon=True,
+        name="HealthServer"
+    )
 
-    app = Application.builder().token(TOKEN).build()
+    http_thread.start()
 
-    app.add_handler(CommandHandler("start", start))
+    logger.info(
+        "PhotoFinder AI HTTP server started on port %s",
+        PORT
+    )
+
+    # Затем запускаем Telegram-бота.
+
+    app = (
+        Application.builder()
+        .token(TOKEN)
+        .build()
+    )
+
+    app.add_handler(
+        CommandHandler("start", start)
+    )
 
     app.add_handler(
         CallbackQueryHandler(handle_buttons)
@@ -290,10 +380,13 @@ def main():
         )
     )
 
-    logger.info("PhotoFinder AI started")
+    logger.info(
+        "PhotoFinder AI Telegram bot starting..."
+    )
 
     app.run_polling()
 
 
 if __name__ == "__main__":
+
     main()
